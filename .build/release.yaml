@@ -1,0 +1,66 @@
+client:
+  name: basic
+  file-system: device-agnostic
+tools: {}
+targets:
+  "GNirl-arm64-apple-macosx26.0-release.exe": ["<GNirl-arm64-apple-macosx26.0-release.exe>"]
+  "GNirl-arm64-apple-macosx26.0-release.module": ["<GNirl-arm64-apple-macosx26.0-release.module>"]
+  "PackageStructure": ["<PackageStructure>"]
+  "main": ["<GNirl-arm64-apple-macosx26.0-release.exe>","<GNirl-arm64-apple-macosx26.0-release.module>"]
+  "test": ["<GNirl-arm64-apple-macosx26.0-release.exe>","<GNirl-arm64-apple-macosx26.0-release.module>"]
+default: "main"
+nodes:
+  "/Users/lg/Desktop/Tethered/Sources/":
+    is-directory-structure: true
+    content-exclusion-patterns: [".git",".build"]
+commands:
+  "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/sources":
+    tool: write-auxiliary-file
+    inputs: ["<sources-file-list>","/Users/lg/Desktop/Tethered/Sources/GNirl/ADBWatcher.swift","/Users/lg/Desktop/Tethered/Sources/GNirl/App.swift","/Users/lg/Desktop/Tethered/Sources/GNirl/GnirehtetService.swift"]
+    outputs: ["/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/sources"]
+    description: "Write auxiliary file /Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/sources"
+
+  "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.product/Objects.LinkFileList":
+    tool: write-auxiliary-file
+    inputs: ["<link-file-list>","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/ADBWatcher.swift.o","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/App.swift.o","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/GnirehtetService.swift.o"]
+    outputs: ["/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.product/Objects.LinkFileList"]
+    description: "Write auxiliary file /Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.product/Objects.LinkFileList"
+
+  "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/swift-version--58304C5D6DBC2206.txt":
+    tool: write-auxiliary-file
+    inputs: ["<swift-get-version>","/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"]
+    outputs: ["/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/swift-version--58304C5D6DBC2206.txt"]
+    always-out-of-date: "true"
+    description: "Write auxiliary file /Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/swift-version--58304C5D6DBC2206.txt"
+
+  "<GNirl-arm64-apple-macosx26.0-release.exe>":
+    tool: phony
+    inputs: ["/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl"]
+    outputs: ["<GNirl-arm64-apple-macosx26.0-release.exe>"]
+
+  "<GNirl-arm64-apple-macosx26.0-release.module>":
+    tool: phony
+    inputs: ["/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/ADBWatcher.swift.o","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/App.swift.o","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/GnirehtetService.swift.o","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Modules/GNirl.swiftmodule"]
+    outputs: ["<GNirl-arm64-apple-macosx26.0-release.module>"]
+
+  "C.GNirl-arm64-apple-macosx26.0-release.exe":
+    tool: shell
+    inputs: ["/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/ADBWatcher.swift.o","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/App.swift.o","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/GnirehtetService.swift.o","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.product/Objects.LinkFileList"]
+    outputs: ["/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl"]
+    description: "Linking ./.build/arm64-apple-macosx/release/GNirl"
+    args: ["/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc","-L","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release","-o","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl","-module-name","GNirl","-Xlinker","-no_warn_duplicate_libraries","-emit-executable","-Xlinker","-dead_strip","-Xlinker","-alias","-Xlinker","_GNirl_main","-Xlinker","_main","-Xlinker","-rpath","-Xlinker","@loader_path","@/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.product/Objects.LinkFileList","-Xlinker","-rpath","-Xlinker","/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-6.2/macosx","-target","arm64-apple-macosx14.0","-plugin-path","/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing","-sdk","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.2.sdk","-F","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks","-F","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks","-I","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib","-L","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib","-g"]
+
+  "C.GNirl-arm64-apple-macosx26.0-release.module":
+    tool: shell
+    inputs: ["/Users/lg/Desktop/Tethered/Sources/GNirl/ADBWatcher.swift","/Users/lg/Desktop/Tethered/Sources/GNirl/App.swift","/Users/lg/Desktop/Tethered/Sources/GNirl/GnirehtetService.swift","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/swift-version--58304C5D6DBC2206.txt","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/sources"]
+    outputs: ["/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/ADBWatcher.swift.o","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/App.swift.o","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/GnirehtetService.swift.o","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Modules/GNirl.swiftmodule"]
+    description: "Compiling Swift Module 'GNirl' (3 sources)"
+    args: ["/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc","-module-name","GNirl","-emit-dependencies","-emit-module","-emit-module-path","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Modules/GNirl.swiftmodule","-output-file-map","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/output-file-map.json","-whole-module-optimization","-num-threads","8","-c","@/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/GNirl.build/sources","-I","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Modules","-target","arm64-apple-macosx14.0","-whole-module-optimization","-num-threads","8","-serialize-diagnostics","-O","-j8","-DSWIFT_PACKAGE","-DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE","-module-cache-path","/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/ModuleCache","-parseable-output","-Xfrontend","-entry-point-function-name","-Xfrontend","GNirl_main","-swift-version","5","-plugin-path","/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing","-sdk","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.2.sdk","-F","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks","-F","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks","-I","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib","-L","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib","-g","-Xcc","-isysroot","-Xcc","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.2.sdk","-Xcc","-F","-Xcc","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks","-Xcc","-F","-Xcc","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks","-Xcc","-fPIC","-Xcc","-g","-package-name","tethered"]
+
+  "PackageStructure":
+    tool: package-structure-tool
+    inputs: ["/Users/lg/Desktop/Tethered/Sources/","/Users/lg/Desktop/Tethered/Package.swift","/Users/lg/Desktop/Tethered/Package.resolved"]
+    outputs: ["<PackageStructure>"]
+    description: "Planning build"
+    allow-missing-inputs: true
+

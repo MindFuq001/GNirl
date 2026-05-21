@@ -1,0 +1,25 @@
+{
+  "": {
+    "dependencies": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/Tethered.d",
+    "object": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/Tethered.o",
+    "swift-dependencies": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/master.swiftdeps"
+  },
+  "/Users/lg/Desktop/Tethered/Sources/GNirl/ADBWatcher.swift": {
+    "object": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/ADBWatcher.swift.o",
+    "swiftmodule": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/ADBWatcher~partial.swiftmodule",
+    "swift-dependencies": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/ADBWatcher.swiftdeps",
+    "diagnostics": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/ADBWatcher.dia"
+  },
+  "/Users/lg/Desktop/Tethered/Sources/GNirl/App.swift": {
+    "object": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/App.swift.o",
+    "swiftmodule": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/App~partial.swiftmodule",
+    "swift-dependencies": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/App.swiftdeps",
+    "diagnostics": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/App.dia"
+  },
+  "/Users/lg/Desktop/Tethered/Sources/GNirl/GnirehtetService.swift": {
+    "object": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/GnirehtetService.swift.o",
+    "swiftmodule": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/GnirehtetService~partial.swiftmodule",
+    "swift-dependencies": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/GnirehtetService.swiftdeps",
+    "diagnostics": "/Users/lg/Desktop/Tethered/.build/arm64-apple-macosx/release/Tethered.build/GnirehtetService.dia"
+  }
+}
