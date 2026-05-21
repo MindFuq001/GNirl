@@ -73,6 +73,20 @@ The first time you connect, GNirl automatically installs the gnirehtet APK on yo
 
 Click **Open Log Window** to see live gnirehtet output. Use **Copy All** to grab the full log, or **Clear** to reset it.
 
+### Important: Stop / uninstall the VPN when you’re done
+
+gnirehtet sets up a VPN/tunnel on your Android. If you unplug the phone (or quit GNirl) without stopping the tunnel, your phone can get stuck with the VPN active and lose Wi‑Fi/mobile data.
+
+When you’re finished:
+
+1. In GNirl, disconnect/stop the current device so the VPN is torn down (go back to **Idle** / ensure the device shows as disconnected).
+2. Only then unplug the USB cable.
+
+If your phone gets stuck:
+
+- Reconnect the phone to USB and use GNirl to restore/stop the tunnel, **or** restart the phone’s network (toggle airplane mode / reboot) to clear the stale VPN state.
+
+
 ### Custom Status Icons
 
 Drop PNG files into `GNirl.app/Contents/Resources/` with these names:
