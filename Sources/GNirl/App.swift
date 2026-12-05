@@ -1,6 +1,45 @@
 import SwiftUI
 import AppKit
 
+/// Colours for the status block. The menu is drawn by AppKit, so everything is
+/// adaptive: a "dark navy" that reads well on the light menu would be invisible
+/// in dark mode, so each colour carries a light and a dark variant.
+enum Palette {
+    private static func dynamic(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+        })
+    }
+
+    /// Headline ink: near-black in light mode, near-white in dark mode.
+    static let ink = dynamic(
+        light: NSColor(calibratedRed: 0.09, green: 0.11, blue: 0.16, alpha: 1),
+        dark: NSColor(calibratedRed: 0.94, green: 0.95, blue: 0.97, alpha: 1)
+    )
+    /// Dark navy for labels that should read as "brand" rather than plain text.
+    static let navy = dynamic(
+        light: NSColor(calibratedRed: 0.08, green: 0.19, blue: 0.45, alpha: 1),
+        dark: NSColor(calibratedRed: 0.62, green: 0.78, blue: 1.00, alpha: 1)
+    )
+    /// Secondary values: dark gray, still comfortably readable.
+    static let slate = dynamic(
+        light: NSColor(calibratedRed: 0.29, green: 0.33, blue: 0.40, alpha: 1),
+        dark: NSColor(calibratedRed: 0.72, green: 0.76, blue: 0.82, alpha: 1)
+    )
+    static let good = dynamic(
+        light: NSColor(calibratedRed: 0.05, green: 0.45, blue: 0.24, alpha: 1),
+        dark: NSColor(calibratedRed: 0.42, green: 0.85, blue: 0.58, alpha: 1)
+    )
+    static let warn = dynamic(
+        light: NSColor(calibratedRed: 0.72, green: 0.36, blue: 0.02, alpha: 1),
+        dark: NSColor(calibratedRed: 1.00, green: 0.72, blue: 0.31, alpha: 1)
+    )
+    static let bad = dynamic(
+        light: NSColor(calibratedRed: 0.70, green: 0.10, blue: 0.10, alpha: 1),
+        dark: NSColor(calibratedRed: 1.00, green: 0.45, blue: 0.42, alpha: 1)
+    )
+}
+
 private func loadIcon(name: String) -> NSImage? {
     guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
           let img = NSImage(contentsOf: url) else { return nil }
@@ -80,29 +119,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Rolling throughput trace, newest on the right.
-struct Sparkline: View {
-    let values: [Double]
+/// Rolling throughput trace.
+///
+/// SwiftUI `Path`/`Canvas` content is not drawn inside AppKit menu items (only
+/// text and standard controls are), so the trace is built from block glyphs in
+/// a monospaced Text — same information, and it actually appears in the menu.
+func sparklineGlyphs(_ values: [Double], width: Int = 28) -> String {
+    let levels = Array("▁▂▃▄▅▆▇█")
+    guard !values.isEmpty else { return "" }
 
-    var body: some View {
-        GeometryReader { geo in
-            Path { path in
-                guard values.count > 1 else { return }
-                let peak = max(values.max() ?? 1, 1)
-                let stepX = geo.size.width / CGFloat(values.count - 1)
-                for (index, value) in values.enumerated() {
-                    let point = CGPoint(
-                        x: CGFloat(index) * stepX,
-                        y: geo.size.height * (1 - CGFloat(value / peak))
-                    )
-                    index == 0 ? path.move(to: point) : path.addLine(to: point)
-                }
-            }
-            .stroke(Color.green.opacity(0.85), lineWidth: 1.5)
+    var samples = values
+    if samples.count > width {
+        // Downsample by averaging buckets so the trace still spans the window.
+        let bucket = Double(samples.count) / Double(width)
+        samples = (0..<width).map { index in
+            let lower = Int(Double(index) * bucket)
+            let upper = min(samples.count, max(lower + 1, Int(Double(index + 1) * bucket)))
+            let slice = samples[lower..<upper]
+            return slice.reduce(0, +) / Double(slice.count)
         }
-        .frame(height: 18)
-        .padding(.vertical, 1)
     }
+
+    guard let peak = samples.max(), peak > 0 else {
+        return String(repeating: levels[0], count: samples.count)
+    }
+    return String(samples.map { value in
+        let step = Int((value / peak) * Double(levels.count - 1))
+        return levels[max(0, min(levels.count - 1, step))]
+    })
 }
 
 @main
@@ -190,44 +234,49 @@ struct TetheredApp: App {
                     .frame(width: 8, height: 8)
                 Text(service.state.description)
                     .font(.headline)
+                    .foregroundColor(stateColor)
             }
 
             if service.state.isConnected {
                 Text("\(displayName) · \(service.state.serial ?? "")")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(Palette.navy)
                 HStack(spacing: 8) {
                     Text(durationString)
+                        .foregroundColor(Palette.ink)
                     Text("↓ \(formatBytes(service.rxBytesPerSecond))/s")
+                        .foregroundColor(Palette.slate)
                     Text("↑ \(formatBytes(service.txBytesPerSecond))/s")
+                        .foregroundColor(Palette.slate)
                 }
                 .font(.caption2)
-                .foregroundColor(.secondary)
 
                 if service.rateHistory.count > 1 {
-                    Sparkline(values: service.rateHistory)
+                    Text(sparklineGlyphs(service.rateHistory))
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundColor(Palette.navy)
                 }
 
                 if let latency = service.tunnelLatencyMs {
                     Text("RTT \(latency) ms")
                         .font(.caption2)
-                        .foregroundColor(latency > 400 ? .orange : .secondary)
+                        .foregroundColor(latency > 400 ? Palette.warn : Palette.slate)
                 }
 
                 if let battery = service.deviceBattery {
                     Text("Battery \(battery.level)%\(battery.charging ? " · charging" : "")")
                         .font(.caption2)
-                        .foregroundColor(battery.level < 20 && !battery.charging ? .orange : .secondary)
+                        .foregroundColor(battery.level < 20 && !battery.charging ? Palette.warn : Palette.slate)
                 }
 
                 Text(service.tunnelVerified ? "Tunnel verified" : "Tunnel unverified")
                     .font(.caption2)
-                    .foregroundColor(service.tunnelVerified ? .green : .orange)
+                    .foregroundColor(service.tunnelVerified ? Palette.good : Palette.warn)
 
                 if service.reconnectCount > 0 {
                     Text("Reconnects: \(service.reconnectCount)")
                         .font(.caption2)
-                        .foregroundColor(.orange)
+                        .foregroundColor(Palette.warn)
                 }
             }
         }
@@ -236,10 +285,19 @@ struct TetheredApp: App {
 
     private var dotColor: Color {
         switch service.state {
-        case .connected: .green
-        case .connecting: .orange
-        case .error: .red
-        case .disconnected: .gray
+        case .connected: Palette.good
+        case .connecting: Palette.warn
+        case .error: Palette.bad
+        case .disconnected: Palette.slate
+        }
+    }
+
+    private var stateColor: Color {
+        switch service.state {
+        case .connected: Palette.ink
+        case .connecting: Palette.navy
+        case .error: Palette.bad
+        case .disconnected: Palette.slate
         }
     }
 

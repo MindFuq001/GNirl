@@ -81,7 +81,8 @@ Battery parse: `level:` plus charging from `AC powered: true` or `status: 2|5` �
 | Change | Evidence / reason |
 | --- | --- |
 | Tunnel RTT every 30s | `nc -q 0 -w 2 <host> 443` on the device, timed with `date +%s%N`. Without `-q 0`, nc waits for the server to close and reports up to the `-w` timeout — measured 1,394 ms vs 15–22 ms with `-q 0`. ICMP is not tunnelled by gnirehtet, so `ping` is useless for this. |
-| Rolling sparkline in the menu | 60 samples of combined bytes/s from the health loop (~5 min). |
+| Rolling sparkline in the menu | 60 samples of combined bytes/s from the health loop (~5 min). SwiftUI `Path`/`Canvas` is **not drawn inside AppKit menu items**, so it is rendered from block glyphs (`▁▂▃▄▅▆▇█`) in a monospaced `Text`. |
+| Menu colours | SwiftUI renders non-interactive `Text` in a menu as a *disabled* menu item, which AppKit dims to gray — that was the washed-out stats block. Explicit adaptive colours fix it: ink (near-black/near-white), navy, slate, green/orange/red for state, each with light and dark variants. |
 | Optional "Disable device Wi-Fi while tethered" | `svc wifi disable`. Symmetric by construction: ownership of the change is recorded *before* the radio is touched, and the restore is verified by reading `settings get global wifi_on` back. An earlier version read the state first, hit a restore still in flight, and left the radio off with no flag to turn it back on. Restored on disconnect, on quit and on the next launch after a crash. |
 | Radio-change caveat | Disabling Wi-Fi makes Android tear the VpnService down and back up; the supervisor saw `Client #0 disconnected`, logged two bad samples and restarted the tunnel within ~15s. Documented rather than hidden. |
 
