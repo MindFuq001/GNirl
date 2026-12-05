@@ -1,0 +1,14 @@
+# Swift Package Manager build artifacts (never commit these)
+.build/
+.swiftpm/
+*.dSYM/
+
+# macOS
+.DS_Store
+
+# Local distribution output
+dist/
+*.dmg
+
+# Logs
+*.log
