@@ -76,6 +76,28 @@ Battery parse: `level:` plus charging from `AC powered: true` or `status: 2|5` �
 - Tool paths resolve across `/opt/homebrew`, `/usr/local`, MacPorts and the Android SDK, falling back to `command -v` via a login shell — no hardcoded `/opt/homebrew/bin`.
 - Supervisor timers moved from `Timer` to GCD dispatch sources so they are not tied to run-loop modes.
 
+## Batch 6 — Latency, sparkline, optional radio control
+
+| Change | Evidence / reason |
+| --- | --- |
+| Tunnel RTT every 30s | `nc -q 0 -w 2 <host> 443` on the device, timed with `date +%s%N`. Without `-q 0`, nc waits for the server to close and reports up to the `-w` timeout — measured 1,394 ms vs 15–22 ms with `-q 0`. ICMP is not tunnelled by gnirehtet, so `ping` is useless for this. |
+| Rolling sparkline in the menu | 60 samples of combined bytes/s from the health loop (~5 min). |
+| Optional "Disable device Wi-Fi while tethered" | `svc wifi disable`. Symmetric by construction: ownership of the change is recorded *before* the radio is touched, and the restore is verified by reading `settings get global wifi_on` back. An earlier version read the state first, hit a restore still in flight, and left the radio off with no flag to turn it back on. Restored on disconnect, on quit and on the next launch after a crash. |
+| Radio-change caveat | Disabling Wi-Fi makes Android tear the VpnService down and back up; the supervisor saw `Client #0 disconnected`, logged two bad samples and restarted the tunnel within ~15s. Documented rather than hidden. |
+
+## Batch 7 — Signing and notarization pipeline
+
+- `GNirl.entitlements`: unsandboxed (must exec `adb`/`gnirehtet`), hardened runtime enabled at signing.
+- `scripts/sign.sh`: prefers **Developer ID Application**, falls back to **Apple Development**, then ad-hoc; Developer ID signatures are timestamped (notarization rejects untimestamped ones).
+- `scripts/notarize.sh`: `notarytool submit --wait` → `stapler staple` (DMG **and** app) → `spctl` assessment.
+- `scripts/release.sh`: fails fast with setup instructions when no Developer ID certificate exists, instead of producing a DMG that Gatekeeper blocks.
+- `scripts/preflight-signing.sh`: identities, notary profile, toolchain, entitlements.
+- `build.sh` no longer signs: signing is a separate step so a Developer ID signature is never overwritten by an ad-hoc one.
+
+Verified on this machine: signed with `Apple Development: … (QS48GFDT4C)`, hardened runtime on, entitlements applied, app launches and auto-connects.
+
+**Why notarization is needed for more than Gatekeeper:** `UNUserNotificationCenter` answered *"Notifications are not allowed for this application"* even after the app was signed with an Apple Development certificate, so the notification path stays on the AppleScript fallback until a Developer ID + notarized build exists. That reason is now logged at startup.
+
 ## Verification performed
 
 - Clean `swift build -c release --arch arm64 --arch x86_64` → `Architectures: x86_64 arm64`.
@@ -85,3 +107,6 @@ Battery parse: `level:` plus charging from `AC powered: true` or `status: 2|5` �
 - Port forward manager (isolated harness): add/remove/reapply/removeAll, `adb reverse --list` clean afterwards.
 - Clean teardown: `Disconnect` → `gnirehtet` gone, `tun0` gone, `stay_on_while_plugged_in` back to `0`.
 - No crash reports after the `terminationStatus` fix.
+- Wi-Fi toggle: ON → `wifi_on=0` with the tunnel still carrying traffic; OFF → `wifi_on=1`; crash (SIGKILL) while disabled → next launch restored the radio.
+- Forced drop (SIGTERM to gnirehtet) → `exited (code 0)` → retry → reconnected with traffic in ~12s.
+- Signature: `Authority=Apple Development`, `TeamIdentifier=QS48GFDT4C`, hardened runtime, `spctl` rejected (expected without notarization).

@@ -46,7 +46,7 @@ final class AppModel {
     let launchAtLogin = LaunchAtLogin()
 
     private init() {
-        Notifier.configure()
+        Notifier.log = { [weak self] line in self?.service.appendLog(line) }
         adb.onChange = { [weak self] devices in self?.service.handleDevices(devices) }
         ports.onLog = { [weak self] line in self?.service.appendLog(line) }
         service.onConnected = { [weak self] serial in self?.ports.reapply(serial: serial) }
@@ -67,12 +67,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
             .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
         guard !others.isEmpty else {
+            // Must happen after NSApplication has finished launching: asking
+            // UNUserNotificationCenter for authorization earlier is silently
+            // ignored and the app never appears in Notification settings.
+            Notifier.configure()
             AppModel.shared.start()
             return
         }
         AppModel.shared.service.appendLog("Another GNirl instance is already running — exiting")
         others.first?.activate()
         NSApplication.shared.terminate(nil)
+    }
+}
+
+/// Rolling throughput trace, newest on the right.
+struct Sparkline: View {
+    let values: [Double]
+
+    var body: some View {
+        GeometryReader { geo in
+            Path { path in
+                guard values.count > 1 else { return }
+                let peak = max(values.max() ?? 1, 1)
+                let stepX = geo.size.width / CGFloat(values.count - 1)
+                for (index, value) in values.enumerated() {
+                    let point = CGPoint(
+                        x: CGFloat(index) * stepX,
+                        y: geo.size.height * (1 - CGFloat(value / peak))
+                    )
+                    index == 0 ? path.move(to: point) : path.addLine(to: point)
+                }
+            }
+            .stroke(Color.green.opacity(0.85), lineWidth: 1.5)
+        }
+        .frame(height: 18)
+        .padding(.vertical, 1)
     }
 }
 
@@ -175,6 +204,16 @@ struct TetheredApp: App {
                 .font(.caption2)
                 .foregroundColor(.secondary)
 
+                if service.rateHistory.count > 1 {
+                    Sparkline(values: service.rateHistory)
+                }
+
+                if let latency = service.tunnelLatencyMs {
+                    Text("RTT \(latency) ms")
+                        .font(.caption2)
+                        .foregroundColor(latency > 400 ? .orange : .secondary)
+                }
+
                 if let battery = service.deviceBattery {
                     Text("Battery \(battery.level)%\(battery.charging ? " · charging" : "")")
                         .font(.caption2)
@@ -249,6 +288,7 @@ struct TetheredApp: App {
         Toggle("Auto-connect on plug-in", isOn: $service.autoConnect)
         Toggle("Auto-reconnect", isOn: $service.autoReconnect)
         Toggle("Keep headset awake", isOn: $service.keepAwake)
+        Toggle("Disable device Wi-Fi while tethered", isOn: $service.disableDeviceWifi)
         Toggle("Notify on drop", isOn: $service.notifyOnDrop)
         Toggle("Launch at login", isOn: Binding(
             get: { launchAtLogin.enabled },

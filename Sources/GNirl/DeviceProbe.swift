@@ -107,6 +107,47 @@ enum DeviceProbe {
         Shell.run(adb, ["-s", serial, "shell", "settings put global stay_on_while_plugged_in \(value) 2>/dev/null"])
     }
 
+    /// Round-trip latency to a public endpoint over the tunnel, measured on the
+    /// device. `nc` opens a real TCP connection (DNS/ICMP don't reflect the
+    /// tunnel usefully: gnirehtet does not carry ICMP). Returns milliseconds,
+    /// or `nil` if the shell could not measure.
+    static func tunnelLatency(serial: String, host: String = "1.1.1.1", port: Int = 443) -> Int? {
+        guard let adb = ToolPaths.adb else { return nil }
+        let output = Shell.run(adb, [
+            "-s", serial, "shell",
+            // `-q 0` quits as soon as stdin hits EOF, so the measurement is the
+            // TCP handshake only — without it nc waits for the server to close
+            // and inflates the number by up to the -w timeout (1.4s observed).
+            "s=$(date +%s%N); nc -q 0 -w 2 \(host) \(port) </dev/null >/dev/null 2>&1; " +
+            "e=$(date +%s%N); echo $(( (e-s)/1000000 ))"
+        ], timeout: 12)
+        guard let value = Int(output.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        // Anything at the 2s timeout is "unreachable", not a real latency.
+        return value >= 1800 ? nil : value
+    }
+
+    // MARK: - Wi-Fi
+
+    static func wifiEnabled(serial: String) -> Bool? {
+        guard let adb = ToolPaths.adb else { return nil }
+        let output = Shell.run(adb, [
+            "-s", serial, "shell", "settings get global wifi_on 2>/dev/null"
+        ]).trimmingCharacters(in: .whitespacesAndNewlines)
+        switch output {
+        case "1": return true
+        case "0": return false
+        default: return nil
+        }
+    }
+
+    /// Turns the device radio off while tethered. The tunnel rides the USB
+    /// cable, so this does not interrupt connectivity — it stops the device
+    /// from preferring Wi-Fi and leaking traffic around the tunnel.
+    static func setWifi(serial: String, enabled: Bool) {
+        guard let adb = ToolPaths.adb else { return }
+        Shell.run(adb, ["-s", serial, "shell", "svc wifi \(enabled ? "enable" : "disable")"], timeout: 15)
+    }
+
     // MARK: - Battery
 
     static func battery(serial: String) -> Battery? {

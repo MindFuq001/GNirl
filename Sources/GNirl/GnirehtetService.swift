@@ -46,6 +46,9 @@ final class GnirehtetService {
     private(set) var headsetAwake: Bool?
     private(set) var isBusy = false
     private(set) var lastSerial: String?
+    private(set) var tunnelLatencyMs: Int?
+    /// Combined RX+TX bytes/s, newest last. Capped at five minutes of samples.
+    private(set) var rateHistory: [Double] = []
 
     /// Fired after a successful connect, so integrations (port forwards) can be
     /// re-applied to a fresh adb session.
@@ -77,6 +80,15 @@ final class GnirehtetService {
     var notifyOnDrop: Bool {
         didSet { defaults.set(notifyOnDrop, forKey: Key.notifyOnDrop) }
     }
+    /// Off by default: turning the radio off is a user-visible change to their
+    /// device, so it is opt-in. Restored on disconnect, quit and next launch.
+    var disableDeviceWifi: Bool {
+        didSet {
+            defaults.set(disableDeviceWifi, forKey: Key.disableDeviceWifi)
+            guard let serial = targetSerial else { return }
+            applyWifiPolicy(serial: serial)
+        }
+    }
 
     // MARK: - Private
 
@@ -85,6 +97,9 @@ final class GnirehtetService {
         static let autoConnect = "gnirl.autoConnect"
         static let keepAwake = "gnirl.keepAwake"
         static let notifyOnDrop = "gnirl.notifyOnDrop"
+        static let disableDeviceWifi = "gnirl.disableDeviceWifi"
+        static let wifiDisabledByUs = "gnirl.wifiDisabledByUs"
+        static let wifiDisabledSerial = "gnirl.wifiDisabledSerial"
         static let lastSerial = "gnirl.lastSerial"
     }
 
@@ -128,6 +143,7 @@ final class GnirehtetService {
         autoConnect = defaults.object(forKey: Key.autoConnect) as? Bool ?? true
         keepAwake = defaults.object(forKey: Key.keepAwake) as? Bool ?? true
         notifyOnDrop = defaults.object(forKey: Key.notifyOnDrop) as? Bool ?? true
+        disableDeviceWifi = defaults.object(forKey: Key.disableDeviceWifi) as? Bool ?? false
         lastSerial = defaults.string(forKey: Key.lastSerial)
 
         NotificationCenter.default.addObserver(
@@ -139,6 +155,8 @@ final class GnirehtetService {
         NotificationCenter.default.addObserver(
             self, selector: #selector(appWillTerminate),
             name: NSApplication.willTerminateNotification, object: nil)
+
+        restoreWifiIfWeDisabledIt()
     }
 
     deinit {
@@ -183,6 +201,7 @@ final class GnirehtetService {
         if let serial = targetSerial {
             DeviceProbe.setStayAwake(serial: serial, enabled: false)
             DeviceProbe.restoreStayOnWhilePluggedIn(serial: serial, value: savedStayOnValue)
+            restoreWifiIfWeDisabledIt(serial: serial)
             savedStayOnValue = nil
         }
         stopGnirehtet()
@@ -197,6 +216,8 @@ final class GnirehtetService {
         txBytesPerSecond = 0
         totalRxBytes = 0
         totalTxBytes = 0
+        tunnelLatencyMs = nil
+        rateHistory.removeAll()
         badTunnelSamples = 0
         lastStats = nil
         lastStatsDate = nil
@@ -329,6 +350,7 @@ final class GnirehtetService {
                 if savedStayOnValue == nil { savedStayOnValue = DeviceProbe.stayOnWhilePluggedIn(serial: serial) }
                 DeviceProbe.setStayAwake(serial: serial, enabled: true)
             }
+            applyWifiPolicy(serial: serial)
             appendLog("gnirehtet running on \(serial)")
             onConnected?(serial)
             Notifier.post(title: "GNirl connected", body: "\(serial) is reverse tethering through your Mac.")
@@ -615,9 +637,11 @@ final class GnirehtetService {
             guard let self else { return }
             let battery = DeviceProbe.battery(serial: serial)
             let awake = DeviceProbe.isAwake(serial: serial)
+            let latency = DeviceProbe.tunnelLatency(serial: serial)
             DispatchQueue.main.async {
                 self.deviceBattery = battery
                 self.headsetAwake = awake
+                self.tunnelLatencyMs = latency
 
                 // Android resets this on reboot or when the VPN restarts.
                 if self.keepAwake, awake == false {
@@ -652,6 +676,9 @@ final class GnirehtetService {
         }
         totalRxBytes = stats.rxBytes
         totalTxBytes = stats.txBytes
+
+        rateHistory.append(rxBytesPerSecond + txBytesPerSecond)
+        if rateHistory.count > 60 { rateHistory.removeFirst(rateHistory.count - 60) }
     }
 
     // MARK: - Power
@@ -695,7 +722,55 @@ final class GnirehtetService {
         if let serial = targetSerial {
             DeviceProbe.setStayAwake(serial: serial, enabled: false)
             DeviceProbe.restoreStayOnWhilePluggedIn(serial: serial, value: savedStayOnValue)
+            restoreWifiIfWeDisabledIt(serial: serial)
             savedStayOnValue = nil
+        }
+    }
+
+    // MARK: - Wi-Fi policy
+
+    private func applyWifiPolicy(serial: String) {
+        guard disableDeviceWifi else {
+            restoreWifiIfWeDisabledIt(serial: serial)
+            return
+        }
+
+        // Claim ownership *before* issuing the change. The previous order read
+        // the radio state first, so a restore still in flight made the guard
+        // skip the claim and left Wi-Fi off with no flag — i.e. the toggle could
+        // no longer turn it back on.
+        defaults.set(true, forKey: Key.wifiDisabledByUs)
+        defaults.set(serial, forKey: Key.wifiDisabledSerial)
+
+        guard DeviceProbe.wifiEnabled(serial: serial) != false else { return }
+        DeviceProbe.setWifi(serial: serial, enabled: false)
+
+        // Android tears the VpnService down and back up on a radio change, so
+        // verify instead of assuming the tunnel survived.
+        if DeviceProbe.wifiEnabled(serial: serial) == false {
+            appendLog("Device Wi-Fi disabled while tethered")
+        } else {
+            appendLog("Could not disable device Wi-Fi")
+        }
+    }
+
+    /// Never leave the user's radio off: restore on disconnect, on quit, and on
+    /// the next launch after a crash (the flag is persisted for exactly that).
+    private func restoreWifiIfWeDisabledIt(serial: String? = nil) {
+        guard defaults.bool(forKey: Key.wifiDisabledByUs) else { return }
+        guard let device = serial ?? defaults.string(forKey: Key.wifiDisabledSerial) else {
+            defaults.set(false, forKey: Key.wifiDisabledByUs)
+            return
+        }
+
+        DeviceProbe.setWifi(serial: device, enabled: true)
+        if DeviceProbe.wifiEnabled(serial: device) == true {
+            appendLog("Device Wi-Fi restored")
+            defaults.set(false, forKey: Key.wifiDisabledByUs)
+            defaults.removeObject(forKey: Key.wifiDisabledSerial)
+        } else {
+            // Keep the flag so the next connect/launch retries the restore.
+            appendLog("Device Wi-Fi restore did not take — will retry")
         }
     }
 

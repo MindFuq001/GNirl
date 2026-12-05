@@ -11,6 +11,9 @@ import UserNotifications
 enum Notifier {
     private static var systemCenterAvailable = false
     private static var configured = false
+    /// Set by the app so notification state shows up in the GNirl log — when
+    /// banners do not appear, the reason is usually a system setting.
+    static var log: ((String) -> Void)?
 
     static func configure() {
         guard !configured else { return }
@@ -20,6 +23,13 @@ enum Notifier {
         guard Bundle.main.bundleIdentifier != nil else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, error in
             systemCenterAvailable = granted && error == nil
+            if let error {
+                log?("Notifications: system center unavailable (\(error.localizedDescription)) — using AppleScript")
+            } else {
+                log?(granted
+                     ? "Notifications: system center authorized"
+                     : "Notifications: denied in System Settings — using AppleScript fallback")
+            }
         }
     }
 

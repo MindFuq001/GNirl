@@ -12,6 +12,7 @@ if [[ ! -x "$(command -v swift)" ]]; then
 fi
 
 ./build.sh
+./scripts/sign.sh
 
 echo "Quitting any running copy..."
 osascript -e "tell application \"$APP_NAME\" to quit" 2>/dev/null || true

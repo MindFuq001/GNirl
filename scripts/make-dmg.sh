@@ -12,6 +12,7 @@ DMG="$DIST/$APP_NAME-$VERSION.dmg"
 mkdir -p "$DIST"
 
 ./build.sh
+./scripts/sign.sh
 
 echo "Staging..."
 cp -R "$APP_NAME.app" "$STAGE/"

@@ -15,11 +15,13 @@ GNirl fixes all of that.
 ## Features
 
 - **Menu bar app** — lives in your status bar, zero windows needed
-- **Live throughput** — RX/TX rate next to the icon, read from the device's `tun0` counters
+- **Live throughput** — RX/TX rate next to the icon plus a rolling sparkline, read from the device's `tun0` counters
+- **Tunnel RTT** — device-side TCP handshake timing over the tunnel, refreshed every 30s
 - **Real tunnel verification** — checks that the device VPN interface exists, that the gnirehtet `VpnService` is actually started, and that bytes are moving; a blackholed tunnel triggers an automatic restart
 - **Automatic reconnection** — detects device disconnects, gnirehtet crashes, and ADB staleness within 5 seconds and reconnects with exponential backoff (2s → 30s)
 - **Auto-connect on plug-in** — reconnects to the last device (or the only attached one) with no clicks
 - **Headset stay-awake** — keeps the device from dozing while tethered, which is what kills the VpnService on standalone VR; restores your original setting on disconnect
+- **Optional Wi-Fi off while tethered** — forces all traffic through the Mac; restores the radio on disconnect, on quit, and after a crash
 - **ADB keepalive** — periodic device pings to prevent USB idle sleep
 - **Sleep management on the Mac** — prevents macOS from sleeping while connected, reconnects on wake
 - **Port forwards** — `adb reverse` manager so the headset can reach your Mac's `localhost` dev servers (rules are re-applied automatically after every replug)
@@ -115,6 +117,36 @@ GNirl also kills a leftover `gnirehtet` that still holds the relay port from a p
 - Rules are saved and re-applied after every reconnect (adb drops them on replug)
 - GNirl never removes gnirehtet's own relay rule (`tcp:31416`); "Remove All" only removes your forwards
 
+## Signing, notarization and distribution
+
+Ad-hoc signing is fine locally, and `./scripts/install.sh` keeps working with no
+Apple account. Distributing a build that passes Gatekeeper on someone else's Mac
+needs a **Developer ID Application** certificate, which requires a paid Apple
+Developer Program membership.
+
+```
+./scripts/preflight-signing.sh   # what this machine can and cannot do
+./scripts/sign.sh                # best identity available (Developer ID > Apple Development > ad-hoc)
+./scripts/notarize.sh            # submit the DMG, staple, verify with spctl
+./scripts/release.sh             # build -> sign -> dmg -> notarize -> staple
+```
+
+One-time setup for release:
+
+1. Enroll in the Apple Developer Program ($99/yr)
+2. Certificates → **+** → *Developer ID Application* → download and install
+3. Store notary credentials (app-specific password from appleid.apple.com):
+
+```
+xcrun notarytool store-credentials "gnirl" \
+  --apple-id "you@example.com" --team-id "TEAMID" --password "app-specific-password"
+```
+
+`release.sh` refuses to run without the certificate rather than silently
+shipping something Gatekeeper will block. `GNirl.entitlements` keeps the app
+unsandboxed (it must exec `adb`/`gnirehtet`) and enables the hardened runtime
+for notarization.
+
 ## Logs
 
 - In-app: **Open Log Window** (copy/clear)
@@ -174,6 +206,13 @@ Open the menu and check **Tunnel verified**. If it says unverified, run **Test C
 
 On Quest, the headset suspends aggressively when idle and can kill the VpnService — keep **Keep headset awake** enabled while tethered.
 
+### The tunnel drops right after I toggle device Wi-Fi
+
+Android tears the VPN down and re-creates it when the radio changes. GNirl
+detects the dead tunnel within ~10s and restarts it; expect one brief hiccup
+when you flip that toggle. It is off by default because the tunnel already
+carries all device traffic — use it when you specifically want the radio off.
+
 ### "Address already in use (os error 48)" in the log
 
 A previous gnirehtet still owns port 31416. GNirl kills it automatically before launching; if you see it repeatedly, check for a second GNirl instance running from a different path.
@@ -181,6 +220,21 @@ A previous gnirehtet still owns port 31416. GNirl kills it automatically before 
 ### gnirehtet "Fail to deregister TCP stream" warnings
 
 Harmless gnirehtet noise from its Rust TCP stack. Traffic flows normally.
+
+### Notifications never appear
+
+GNirl logs why on startup:
+
+```
+Notifications: system center authorized
+Notifications: denied in System Settings — using AppleScript fallback
+Notifications: system center unavailable (Notifications are not allowed for this application) — using AppleScript
+```
+
+macOS refuses `UNUserNotificationCenter` to apps that are only ad-hoc or
+development signed, so the last message is expected until the app is signed with
+a Developer ID certificate and notarized. The AppleScript fallback can itself be
+suppressed by Focus/DND or by Script Editor's notification settings.
 
 ### App won't launch (unidentified developer)
 

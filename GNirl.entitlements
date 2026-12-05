@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!--
+      GNirl is deliberately NOT sandboxed: it must exec /opt/homebrew/bin/adb
+      and gnirehtet, read the user's home directory logs, and install a
+      LaunchAgent. A sandbox would block all of that.
+
+      No other entitlements are required: there are no embedded frameworks,
+      no JIT, and no network server (gnirehtet is a separate child process
+      that inherits its own permissions).
+    -->
+    <key>com.apple.security.app-sandbox</key>
+    <false/>
+</dict>
+</plist>
