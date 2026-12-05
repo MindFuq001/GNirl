@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 private func loadIcon(name: String) -> NSImage? {
     guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
@@ -20,10 +21,69 @@ private func defaultSymbolImage() -> NSImage {
     return img
 }
 
+func formatBytes(_ bytes: Double) -> String {
+    if bytes < 1024 { return String(format: "%.0f B", bytes) }
+    if bytes < 1024 * 1024 { return String(format: "%.1f K", bytes / 1024) }
+    if bytes < 1024 * 1024 * 1024 { return String(format: "%.1f M", bytes / (1024 * 1024)) }
+    return String(format: "%.2f G", bytes / (1024 * 1024 * 1024))
+}
+
+/// One owner for the long-lived objects.
+///
+/// SwiftUI may construct the `App` struct more than once, so doing side effects
+/// (starting timers, wiring callbacks) in `App.init` runs them twice: two
+/// supervisors then both launch `gnirehtet run`, the second relay fails with
+/// "address already in use", and each instance's health timers get torn down by
+/// the other's process exit. A single shared model makes that impossible.
+@MainActor
+@Observable
+final class AppModel {
+    static let shared = AppModel()
+
+    let adb = ADBWatcher()
+    let service = GnirehtetService()
+    let ports = PortForwardManager()
+    let launchAtLogin = LaunchAtLogin()
+
+    private init() {
+        Notifier.configure()
+        adb.onChange = { [weak self] devices in self?.service.handleDevices(devices) }
+        ports.onLog = { [weak self] line in self?.service.appendLog(line) }
+        service.onConnected = { [weak self] serial in self?.ports.reapply(serial: serial) }
+    }
+
+    /// Called once by the app delegate after the single-instance check, so a
+    /// duplicate launch exits before it can grab the relay port.
+    func start() {
+        adb.start()
+    }
+}
+
+/// A second copy would launch its own `gnirehtet` and the two would keep
+/// killing each other's relay, so refuse to run alongside another instance.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.gnirl.app"
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+        guard !others.isEmpty else {
+            AppModel.shared.start()
+            return
+        }
+        AppModel.shared.service.appendLog("Another GNirl instance is already running — exiting")
+        others.first?.activate()
+        NSApplication.shared.terminate(nil)
+    }
+}
+
 @main
 struct TetheredApp: App {
-    @State private var adb = ADBWatcher()
-    @State private var service = GnirehtetService()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @State private var adb = AppModel.shared.adb
+    @State private var service = AppModel.shared.service
+    @State private var ports = AppModel.shared.ports
+    @State private var launchAtLogin = AppModel.shared.launchAtLogin
+
     @Environment(\.openWindow) private var openWindow
 
     private var statusImageValue: NSImage {
@@ -39,6 +99,14 @@ struct TetheredApp: App {
         }
     }
 
+    /// Compact live rate shown next to the menu bar icon.
+    private var menuBarRate: String? {
+        guard service.state.isConnected else { return nil }
+        let total = service.rxBytesPerSecond + service.txBytesPerSecond
+        guard total > 2048 else { return nil }
+        return formatBytes(total)
+    }
+
     var body: some Scene {
         MenuBarExtra {
             VStack {
@@ -48,31 +116,45 @@ struct TetheredApp: App {
                 Divider()
                 settingsSection
                 Divider()
-                actionsSection
-            }
-            .task {
-                adb.start()
-            }
-            .onDisappear {
-                adb.stop()
+                toolsSection
+                Divider()
+                Button("Quit") { NSApplication.shared.terminate(nil) }
+                    .keyboardShortcut("q")
             }
         } label: {
-            Image(nsImage: statusImageValue)
+            HStack(spacing: 3) {
+                Image(nsImage: statusImageValue)
+                if let rate = menuBarRate {
+                    Text(rate)
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                }
+            }
         }
         .menuBarExtraStyle(.menu)
 
-        Window("Tethered Log", id: "log") {
+        Window("GNirl Log", id: "log") {
             LogView(service: service)
-                .frame(minWidth: 460, minHeight: 280)
+                .frame(minWidth: 520, minHeight: 320)
+        }
+        .windowResizability(.contentSize)
+
+        Window("Port Forwards", id: "ports") {
+            PortForwardView(manager: ports, service: service)
+                .frame(minWidth: 420, minHeight: 260)
         }
         .windowResizability(.contentSize)
     }
 
     // MARK: - Status
 
+    private var displayName: String {
+        guard let serial = service.state.serial else { return "" }
+        return adb.devices.first { $0.serial == serial }?.name ?? serial
+    }
+
     @ViewBuilder
     private var statusSection: some View {
-        VStack(spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Circle()
                     .fill(dotColor)
@@ -80,13 +162,29 @@ struct TetheredApp: App {
                 Text(service.state.description)
                     .font(.headline)
             }
-            if case .connected(let serial) = service.state {
-                Text(serial)
+
+            if service.state.isConnected {
+                Text("\(displayName) · \(service.state.serial ?? "")")
                     .font(.caption)
                     .foregroundColor(.secondary)
-                Text(durationString)
+                HStack(spacing: 8) {
+                    Text(durationString)
+                    Text("↓ \(formatBytes(service.rxBytesPerSecond))/s")
+                    Text("↑ \(formatBytes(service.txBytesPerSecond))/s")
+                }
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+                if let battery = service.deviceBattery {
+                    Text("Battery \(battery.level)%\(battery.charging ? " · charging" : "")")
+                        .font(.caption2)
+                        .foregroundColor(battery.level < 20 && !battery.charging ? .orange : .secondary)
+                }
+
+                Text(service.tunnelVerified ? "Tunnel verified" : "Tunnel unverified")
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(service.tunnelVerified ? .green : .orange)
+
                 if service.reconnectCount > 0 {
                     Text("Reconnects: \(service.reconnectCount)")
                         .font(.caption2)
@@ -114,20 +212,24 @@ struct TetheredApp: App {
             Text("gnirehtet & adb required")
                 .font(.caption)
                 .foregroundColor(.red)
-        } else if case .connected = service.state {
+            Button("Re-check tools") {
+                ToolPaths.invalidate()
+                service.appendLog("Re-checking adb/gnirehtet…")
+            }
+        } else if service.state.isConnected {
             Button("Disconnect", action: service.disconnect)
                 .keyboardShortcut("d")
-        } else if adb.devices.filter({ $0.state == "device" }).isEmpty {
+        } else if adb.readyDevices().isEmpty {
             Text(adb.errorMessage ?? "No Android devices detected")
                 .font(.caption)
                 .foregroundColor(.secondary)
         } else {
-            ForEach(adb.devices.filter { $0.state == "device" }) { device in
+            ForEach(adb.readyDevices()) { device in
                 Button {
                     service.connect(to: device.serial)
                 } label: {
                     HStack {
-                        Image(systemName: "iphone")
+                        Image(systemName: "visionpro")
                             .foregroundColor(.secondary)
                         Text(device.name)
                         Spacer()
@@ -144,48 +246,46 @@ struct TetheredApp: App {
 
     @ViewBuilder
     private var settingsSection: some View {
-        Toggle(isOn: $service.autoReconnect) {
-            Text("Auto-reconnect")
-        }
-
-        Button("Open Log Window") {
-            openWindow(id: "log")
-        }
+        Toggle("Auto-connect on plug-in", isOn: $service.autoConnect)
+        Toggle("Auto-reconnect", isOn: $service.autoReconnect)
+        Toggle("Keep headset awake", isOn: $service.keepAwake)
+        Toggle("Notify on drop", isOn: $service.notifyOnDrop)
+        Toggle("Launch at login", isOn: Binding(
+            get: { launchAtLogin.enabled },
+            set: { launchAtLogin.setEnabled($0) }
+        ))
     }
 
-    // MARK: - Actions
+    // MARK: - Tools
 
     @ViewBuilder
-    private var actionsSection: some View {
-        if !(adb.devices.filter { $0.state == "device" }).isEmpty {
-            Button("Install APK on Device") {
-                installAPK()
-            }
+    private var toolsSection: some View {
+        Button("Test Connection") { service.runSelfTest() }
+            .disabled(!service.state.isConnected)
+
+        Button("Port Forwards…") {
+            ports.refresh(serial: service.state.serial ?? adb.readyDevices().first?.serial)
+            openWindow(id: "ports")
         }
 
-        Divider()
+        Button("Open Log Window") { openWindow(id: "log") }
+        Button("Reveal Log File") { service.revealLogFile() }
 
-        Button("Quit") { NSApplication.shared.terminate(nil) }
-            .keyboardShortcut("q")
+        if let serial = service.state.serial ?? adb.readyDevices().first?.serial {
+            Button("Install APK on \(serial)") { service.installClient(on: serial) }
+        }
     }
 
     // MARK: - Helpers
 
     private var durationString: String {
-        let t = service.connectionDuration
-        let h = Int(t) / 3600
-        let m = (Int(t) % 3600) / 60
-        let s = Int(t) % 60
-        return h > 0
-            ? String(format: "%d:%02d:%02d", h, m, s)
-            : String(format: "%02d:%02d", m, s)
-    }
-
-    private func installAPK() {
-        guard let device = adb.devices.first(where: { $0.state == "device" }) else { return }
-        service.appendLog("Installing APK on \(device.serial)...")
-        service.shell("\(service.gnirehtetPath) install \(device.serial)")
-        service.appendLog("APK installed on \(device.name)")
+        let total = service.connectionDuration
+        let hours = Int(total) / 3600
+        let minutes = (Int(total) % 3600) / 60
+        let seconds = Int(total) % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, seconds)
+            : String(format: "%02d:%02d", minutes, seconds)
     }
 }
 
@@ -202,15 +302,15 @@ struct LogView: View {
                     .toggleStyle(.checkbox)
                     .controlSize(.small)
                 Spacer()
+                Button("Persistent Log") { service.revealLogFile() }
+                    .controlSize(.small)
                 Button("Copy All") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(service.lastLog.joined(separator: "\n"), forType: .string)
                 }
                 .controlSize(.small)
-                Button("Clear") {
-                    service.clearLog()
-                }
-                .controlSize(.small)
+                Button("Clear") { service.clearLog() }
+                    .controlSize(.small)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -231,6 +331,70 @@ struct LogView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+// MARK: - Port Forwards
+
+struct PortForwardView: View {
+    let manager: PortForwardManager
+    let service: GnirehtetService
+
+    @State private var portText = ""
+
+    private var serial: String? {
+        service.state.serial
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Expose macOS localhost ports to the headset over USB (`adb reverse`).")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                TextField("Port, e.g. 3000", text: $portText)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 140)
+                Button("Add") {
+                    if let port = Int(portText.trimmingCharacters(in: .whitespaces)) {
+                        manager.add(port: port, serial: serial)
+                        portText = ""
+                    }
+                }
+                .disabled(serial == nil)
+                Spacer()
+                Button("Remove All") { manager.removeAll(serial: serial) }
+                    .disabled(manager.rules.isEmpty)
+            }
+
+            if manager.rules.isEmpty {
+                Text(serial == nil ? "Connect a device first." : "No forwards yet.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            } else {
+                List(manager.rules) { rule in
+                    HStack {
+                        Text("localhost:\(rule.port)")
+                            .font(.system(.body, design: .monospaced))
+                        Spacer()
+                        Button("Remove") { manager.remove(port: rule.port, serial: serial) }
+                            .controlSize(.small)
+                    }
+                }
+                .frame(minHeight: 120)
+            }
+
+            if let error = manager.errorMessage {
+                Text(error).font(.caption).foregroundColor(.red)
+            }
+        }
+        .padding(14)
+        .onAppear {
+            manager.onLog = { service.appendLog($0) }
+            manager.refresh(serial: serial)
         }
     }
 }
